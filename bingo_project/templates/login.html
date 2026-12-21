@@ -82,6 +82,8 @@
                 {% endfor %}
             {% endif %}
 
+            {% get_providers as providers %}
+            {% for provider in providers %}{% if provider.id == "google" %}
             <!-- Google Sign In Button -->
             <a href="{% provider_login_url 'google' %}{% if next %}?next={{ next }}{% endif %}" 
                class="group flex items-center justify-center gap-3 w-full px-6 py-4 bg-white border-2 border-slate-200 rounded-2xl hover:border-slate-300 hover:shadow-lg transition-all duration-300 mb-4">
@@ -93,6 +95,8 @@
                 </svg>
                 <span class="text-slate-700 font-semibold text-lg group-hover:text-slate-900">Continue with Google</span>
             </a>
+            {% endif %}{% endfor %}
+            {% if not providers %}<p class="text-center text-sm text-slate-500">Google sign-in is not set up on this server yet. You can still play as a guest.</p>{% endif %}
 
             <!-- Github Sign In Button -->
             {% comment %} <a href="{% provider_login_url 'github' %}{% if next %}?next={{ next }}{% endif %}" 

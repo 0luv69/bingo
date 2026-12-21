@@ -1,0 +1,30 @@
+BingoChamps
+
+ok my answer are for each one by one issues problem you raised, the solve, the imporvement, the clarity needed and all are done
+
+
+Issue:
+
+
+2.1) Yea this was great challenge for me, let me explain the senecio, and we could do the solutions out there, So i wanted was when player leaves i want them to join back again, Now the thing is active was used when we kick the player or don't want them to join room anymore(and only after 3 kick they will be really banned not allowed to join again). And i wanted to make when in middle of game if user leaves, they will be converted to bot and choose random number in random time. so there will be no inconvenient. So i have used the get members in first connection part line 193, and in other playing time. I hope you got it, if you have plz try to explain me if i am still doing something wrong or needs improvement by removing kicked.
+
+
+2.2) yes i made it as features, so after game finish handle_new_round will redirect to lobby page right, so i was letting anyone to perfrom this action, cause to start game the host/cohost is needed from lobby page. I hope you got this
+
+
+2.3) i think the http kick is not being used or may be being used, ok will need to patch this one, plz give steps to follow and review if its being used or not
+
+
+2.4) ok here also same as kick thing once searh if its being used, then we will do update ok
+
+
+3.1) yes this was also features, for one room one name is always reserved for that player, so when he try to rejoin his name will be with him, what you think on this plz suggest, should i allow other to have name or not ??
+
+
+3.2) ok i can see massive flaw here, the logic was when a user leaves in between of game due to network or other issues, i wanted to let them join again in middle of game, but i can the porblem even if room is full, i am allowing to join, what can be done here. i hope you got the reason to add it, it was because the player could be able to join again the room while playing, but didnt thought of other senerio
+
+
+3.3) yes my name checking is worst, i want the best imporvement in user allowed to join leave kick, allowed to take name, and other, help me with suggestion here plz
+
+
+For now lets solve this first then Again I will answer for the 4 to other in next request. ok
