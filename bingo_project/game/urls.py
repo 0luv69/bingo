@@ -9,9 +9,6 @@ from game.views import (
     lobby_view,
     game_view,
     leave_room_view,
-    room_settings_view,
-    kick_player_view,
-    room_status_api,
     login_view,
     logout_view,
 )
@@ -33,9 +30,4 @@ urlpatterns = [
     path('room/<str:room_code>/lobby/', lobby_view, name='lobby'),
     path('room/<str:room_code>/game/', game_view, name='game'),
     path('room/<str:room_code>/leave/', leave_room_view, name='leave_room'),
-    path('room/<str:room_code>/settings/', room_settings_view, name='room_settings'),
-    path('room/<str:room_code>/kick/', kick_player_view, name='kick_player'),
-    
-    # API
-    path('api/room/<str:room_code>/status/', room_status_api, name='room_status_api'),
 ]

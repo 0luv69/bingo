@@ -1,2 +1,0 @@
-1, continue to fix from claude 
-2, in home page check if user has created the room if so then give a side popup

@@ -180,10 +180,7 @@ def determine_winners(game_round, calling_player):
     calling_player.finished_lines = updated_finished_lines
     calling_player.save(update_fields=['finished_lines'])
     
-    if len(updated_finished_lines) >= lines_to_win:
-        return [calling_player]
-    
-    # Check all other players
+    # Update all other players, even when the caller wins
     winners = []
     for player in game_round.players.exclude(id=calling_player.id):
         updated_finished_lines = check_completed_lines(
@@ -197,7 +194,10 @@ def determine_winners(game_round, calling_player):
         
         if len(updated_finished_lines) >= lines_to_win:
             winners.append(player)
-    
+
+    # The caller wins alone if among the winners
+    if len(calling_player.finished_lines) >= lines_to_win:
+        return [calling_player]
     return winners
 
 
@@ -250,34 +250,6 @@ def get_room_member(room, user=None, session_key=None):
     return None
 
 
-def get_or_create_room_member(room, display_name, user=None, session_key=None, is_host=False):
-    """
-    Get existing room member or create new one.
-    
-    Returns:
-        tuple: (RoomMember, created:  bool)
-    """
-    # Try to find existing member
-    existing = get_room_member(room, user, session_key)
-    if existing:
-        # Reactivate if inactive
-        if not existing.is_active:
-            existing.is_active = True
-            existing.display_name = display_name
-            existing.save()
-        return existing, False
-    
-    # Create new member
-    role = 'host' if is_host else 'player'
-    member = room.members.create(
-        user=user if user and user.is_authenticated else None,
-        session_key=session_key if not (user and user.is_authenticated) else None,
-        display_name=display_name,
-        role=role
-    )
-    return member, True
-
-
 def get_or_create_round_player(game_round, room_member):
     """
     Get existing round player or create new one with generated board.
@@ -306,15 +278,14 @@ def get_active_rooms(no_filter=False, length=10, order_by='created_at', ):
             is_active=True,
             visibility_type='public'
         ).annotate(
-            player_count=Count('members', filter=Q(members__is_active=True, members__connection_status='connected'))
+            player_count=Count('members', filter=Q(members__connection_status='connected'))
         )
     else:
         rooms = Room.objects.filter(
             is_active=True,
-            visibility_type='public',
-            members__is_active=True
+            visibility_type='public'
         ).annotate(
-            player_count=Count('members', filter=Q(members__is_active=True, members__connection_status='connected'))
+            player_count=Count('members', filter=Q(members__connection_status='connected'))
         ).order_by(order_by)[:length]
     
     return rooms

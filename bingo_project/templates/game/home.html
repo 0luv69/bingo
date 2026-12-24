@@ -919,8 +919,8 @@ function showNotification(message, type='info', position='top', title=null, time
 
     const color = textMap[key] || textMap.info;
     notification.innerHTML = title
-        ? `<div style="flex:1"><div style="font-weight:800;font-size:14px;color:${color};margin-bottom:3px;">${title}</div><div style="font-size:13px;color:${color};opacity:.85;">${message}</div></div><button class="close-notification" style="background:none;border:none;cursor:pointer;padding:2px;color:${color};opacity:.6;">✕</button>`
-        : `<span style="font-size:13px;font-weight:700;flex:1;color:${color};">${message}</span><button class="close-notification" style="background:none;border:none;cursor:pointer;padding:2px;color:${color};opacity:.6;">✕</button>`;
+        ? `<div style="flex:1"><div style="font-weight:800;font-size:14px;color:${color};margin-bottom:3px;">${escapeHtml(title)}</div><div style="font-size:13px;color:${color};opacity:.85;">${escapeHtml(message)}</div></div><button class="close-notification" style="background:none;border:none;cursor:pointer;padding:2px;color:${color};opacity:.6;">✕</button>`
+        : `<span style="font-size:13px;font-weight:700;flex:1;color:${color};">${escapeHtml(message)}</span><button class="close-notification" style="background:none;border:none;cursor:pointer;padding:2px;color:${color};opacity:.6;">✕</button>`;
 
     container.appendChild(notification);
 

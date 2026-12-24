@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static game_filters%}
+{% load static game_filters %}
 {% block title %}Bingo - {{ room.code }}{% endblock %}
 
 {% block extra_css %}
@@ -22,18 +22,26 @@
         box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
     }
     
+    /* Dynamic board cell sizing based on board size */
     .board-cell {
         aspect-ratio: 1;
         display: flex;
         align-items: center;
         justify-content: center;
         font-weight: 600;
-        font-size: 18px;
         border-radius: 10px;
         transition: all 0.15s ease;
         cursor: pointer;
         user-select: none;
+        /* Dynamic font size based on board size */
+        font-size: clamp(10px, calc(18px - ({{ room.settings_board_size }} - 5) * 2px), 18px);
     }
+    
+    #bingo-board {
+        max-width: calc({{ room.settings_board_size }} * 50px + ({{ room.settings_board_size }} - 1) * 8px);
+    }
+
+
     .board-cell-default { background: #f8fafc; color: #334155; border: 2px solid #e2e8f0; }
     .board-cell-default: hover { background: #e2e8f0; }
     .board-cell-marked {
@@ -52,6 +60,16 @@
     }
     .board-cell.dragging { opacity: 0.5; }
     .board-cell.drag-over { background: #dbeafe; border:  2px dashed #3b82f6; }
+
+    {% if room.settings_board_size > 7 %}
+        .board-cell {
+            font-size: 12px;
+            border-radius: 6px;
+        }
+        #bingo-board {
+            gap: 4px;
+        }
+    {% endif %}
     
     .turn-indicator {
         width: 8px;
@@ -83,9 +101,7 @@
 {% block content %}
 <div class="min-h-screen flex flex-col bg-slate-50">
     <!-- Notification Container -->
-    <div id="notification-container-top" class="fixed top-20 right-4 z-50 space-y-2 max-w-xs"></div>
-    <div id="notification-container-bottom" class="fixed bottom-20 left-0 z-50 space-y-2 max-w-xs"></div>
-    
+    <div id="notification-container" class="fixed top-20 right-4 z-50 space-y-2 max-w-xs"></div>
     
     <!-- Status Banner -->
     <div id="status-banner" class="py-4 px-6 text-white text-center border-b border-white/10 {% if current_round.status == 'setup' %}bg-accent-500{% elif current_round.status == 'finished' %}bg-red-500{% elif is_my_turn %}bg-emerald-500{% else %}bg-slate-800{% endif %}">
@@ -115,38 +131,57 @@
         <div class="max-w-5xl mx-auto">
             <div class="grid lg:grid-cols-3 gap-6">
                 
-                <!-- Left Column -->
+                <!-- Board Column -->
                 <div class="lg:col-span-2">
-                    <!-- Board  -->
                     <div class="card p-6">
                         
-                        <!-- BINGO Progress -->
-                        <div class="flex items-center gap-2 justify-center mb-6">
-                            <div id="letter-B" class="bingo-letter {% if current_player.completed_lines >= 1 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">B</div>
-                            <div id="letter-I" class="bingo-letter {% if current_player.completed_lines >= 2 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">I</div>
-                            <div id="letter-N" class="bingo-letter {% if current_player.completed_lines >= 3 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">N</div>
-                            <div id="letter-G" class="bingo-letter {% if current_player.completed_lines >= 4 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">G</div>
-                            <div id="letter-O" class="bingo-letter {% if current_player.completed_lines >= 5 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">O</div>
-                            {% if room.settings_board_size > 5 %}
+                        <!-- Progress Display (BINGO for 5x5, Progress bar for larger) -->
+                        <div id="progress-container" class="flex items-center justify-center gap-2 mb-6">
+                            {% if room.settings_board_size == 5 %}
+                                <!-- Classic BINGO letters for 5x5 -->
+                                <div id="letter-B" class="bingo-letter {% if current_player.completed_lines >= 1 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">B</div>
+                                <div id="letter-I" class="bingo-letter {% if current_player.completed_lines >= 2 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">I</div>
+                                <div id="letter-N" class="bingo-letter {% if current_player.completed_lines >= 3 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">N</div>
+                                <div id="letter-G" class="bingo-letter {% if current_player.completed_lines >= 4 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">G</div>
+                                <div id="letter-O" class="bingo-letter {% if current_player.completed_lines >= 5 %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">O</div>
+                            {% else %}
                                 <!-- Progress display for larger boards -->
-                                {% for i in board_size_range %}
-                                <div id="letter-{{i}}" class="bingo-letter {% if current_player.completed_lines >= i %}bingo-letter-active{% else %}bingo-letter-inactive{% endif %}">{{ i }}</div>
-                                {% endfor %}
+                                <div class="flex items-center gap-3 px-4 py-2 bg-slate-100 rounded-xl">
+                                    <span class="text-sm font-medium text-slate-600">Lines:</span>
+                                    <div class="flex items-center gap-1">
+                                        {% for i in board_size_range %}
+                                        <div class="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold
+                                            {% if i <= current_player.completed_lines %}
+                                                bg-emerald-500 text-white
+                                            {% else %}
+                                                bg-slate-200 text-slate-400
+                                            {% endif %}">
+                                            {{ i }}
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                    <span class="text-lg font-bold {% if current_player.completed_lines >= room.settings_board_size %}text-emerald-500{% else %}text-slate-700{% endif %}">
+                                        {{ current_player.completed_lines }}/{{ room.settings_board_size }}
+                                    </span>
+                                </div>
                             {% endif %}
                         </div>
-                        
-                        <!--Dynamic Board -->
-                        <div id="bingo-board" class="grid gap-2 max-w-xs mx-auto select-none no-callout"  
+
+                        <!-- Dynamic NxN Board -->                        
+                        <div id="bingo-board" 
+                            class="grid gap-2 max-w-xs mx-auto select-none no-callout"
                             style="grid-template-columns: repeat({{ room.settings_board_size }}, 1fr);">
                             {% for row in current_player.board %}
                                 {% for cell_number in row %}
-                                <div class="board-cell select-none no-callout {% if cell_number in called_numbers %}board-cell-marked{% else %}board-cell-default{% endif %}" data-number="{{ cell_number }}" draggable="true">
+                                <div class="board-cell select-none no-callout {% if cell_number in called_numbers %}board-cell-marked{% else %}board-cell-default{% endif %}" 
+                                    data-number="{{ cell_number }}" 
+                                    draggable="true">
                                     {{ cell_number }}
                                 </div>
                                 {% endfor %}
                             {% endfor %}
                         </div>
-                        
+                                    
                         <!-- Setup Actions -->
                         <div id="setup-actions" class="mt-6 pt-6 border-t border-slate-100 {% if current_round.status != 'setup' %}hidden{% endif %}">
                             <div id="ready-section" class="{% if current_player.is_ready %}hidden{% endif %}">
@@ -181,7 +216,7 @@
                         <div id="called-section" class="mt-6 pt-6 border-t border-slate-100 {% if current_round.status == 'setup' %}hidden{% endif %}">
                             <div class="flex items-center justify-between mb-3">
                                 <h3 class="text-sm font-semibold text-slate-700">Called Numbers</h3>
-                                <span id="called-count" class="text-xs text-slate-400">{{ called_numbers|length }}/{{ room.settings_board_size|multiply:room.settings_board_size }}</span>
+                                <span id="called-count" class="text-xs text-slate-400">{{ called_numbers|length }}/25</span>
                             </div>
                             <div id="called-numbers" class="flex flex-wrap gap-1.5">
                                 {% for num in called_numbers %}
@@ -195,110 +230,61 @@
                     </div>
                 </div>
                 
-                
-
-                <!-- Right Column -->
+                <!-- Players Column -->
                 <div class="space-y-4">
-
                     <!-- Players List -->
                     <div class="card p-5">
                         <h3 class="font-semibold text-slate-900 mb-4">Players</h3>
                         <div id="players-list" class="space-y-3">
                             {% for player in round_players %}
-                                <div class="player-item relative flex-col items-center justify-between p-3 rounded-xl
-                                    {% if player.id == current_player.id %}bg-rose-500 text-white {% else %} bg-slate-100 text-slate-700{% endif %}" data-player-id="{{ player.id }}">
-                                        <div class="flex items-center gap-2">
-                                            <div class="w-8 h-8 bg-gradient-to-br from-slate-300 to-slate-400 rounded-full flex items-center justify-center text-white font-semibold text-base shadow-sm">
-                                                {{ player.display_name|first|upper }}
-                                            </div>
-                                            <div>
-                                                <div class="font-semibold text-sm flex items-center gap-1">
-                                                    {% if player.is_host %}
-                                                        <svg class="w-4 h-4 text-amber-500" fill="currentColor" viewBox="0 0 20 20">
-                                                            <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"></path>
-                                                        </svg>
-                                                    {% endif %}
-
-                                                    {{ player.display_name }} {% if player.id == current_player.id %}<span class="text-[10px]"> (You)</span>{% endif %}
-
-                                                    <!-- Winner Trophy -->
-                                                    {% if current_round.winner_id == player.id %} 🏆 {% endif %} 
-                                                </div>
-                                                <div class="text-xs ">{% if player.room_member.user %} @{{ player.room_member.user.username }}{% else %}Guest{% endif %}</div>
-                                            </div>
-                                        </div>
-
-                                        <!-- BINGO Letters -->
-                                        {% if show_score %}
-                                            <div class="flex gap-1 mt-1.5 justify-center">
-                                                {% for letter in "BINGO" %}
-                                                <span class="w-6 h-6 text-xs font-bold rounded-full flex items-center justify-center {% if forloop.counter <= player.completed_lines %}bg-emerald-500 text-white{% else %}bg-slate-200 text-slate-400{% endif %}">{{ letter }}</span>
-                                                {% endfor %}
-                                                <!--    Extra letters   -->
-                                                {% if room.settings_board_size > 5 %}
-                                                    {% for i in board_size_range %}
-                                                    <span class="w-6 h-6 text-xs font-bold rounded-full flex items-center justify-center {% if i <= player.completed_lines %}bg-emerald-500 text-white{% else %}bg-slate-200 text-slate-400{% endif %}">{{i}}</span>
-                                                    {% endfor %}
-                                                {% endif %}
-                                            </div>
-                                        {% endif %}
-
-
-                                        <!-- Bot Indicator -->
-                                        {% if player.is_bot_controlled %}
-                                            <div class="absolute -top-3 -left-3 inline-flex items-center justify-center w-8 h-8" title="Bot Controlled">
-                                                <!-- Rotating Dotted Border -->
-                                                <div class="absolute inset-0 rounded-full border-2 border-dotted border-blue-500 animate-[spin_4s_linear_infinite]"></div>
-                                                
-                                                <!-- Circular Background and Icon -->
-                                                <span class="inline-flex items-center justify-center w-6 h-6 bg-blue-100 text-blue-700 rounded-full text-xs font-medium relative z-10">
-                                                    <svg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg' class="w-4 h-4 text-blue-500" fill="currentColor">
-                                                        <g transform="matrix(0.91 0 0 0.91 12 12 )">
-                                                            <path style="stroke: none; stroke-width: 1; stroke-dasharray: none; stroke-linecap: butt; stroke-dashoffset: 0; stroke-linejoin: miter; stroke-miterlimit: 4;fill-rule: nonzero; opacity: 1;" transform=" translate(-12, -11.99)" d="M 21 13 L 21 9 C 21 7.346 19.654 6 18 6 L 13 6 L 13 3.105 C 13 3.069 13.007 3.042 13.008 3.024 L 15.514 4.42 L 16.487 2.6719999999999997 L 13.921999999999999 1.2439999999999998 C 13.325999999999999 0.9109999999999998 12.614999999999998 0.9189999999999998 12.024 1.2659999999999998 C 11.392 1.637 11 2.342 11 3.105 L 11 6 L 6 6 C 4.346 6 3 7.346 3 9 L 3 13 L 1 13 L 1 15 L 3 15 L 3 19.988 C 3 21.642 4.346 22.988 6 22.988 L 18 22.988 C 19.654 22.988 21 21.642 21 19.988 L 21 15 L 23 15 L 23 13 L 21 13 z M 6.293 13.293 L 7.086 12.5 L 6.293 11.707 L 7.707 10.293000000000001 L 8.5 11.086 L 9.293 10.293000000000001 L 10.706999999999999 11.707 L 9.914 12.5 L 10.706999999999999 13.293 L 9.293 14.706999999999999 L 8.5 13.914 L 7.707 14.706999999999999 L 6.293 13.293 z M 14.152 20.15 C 13.668 19.413 12.882 18.988999999999997 12 18.988999999999997 C 11.118 18.988999999999997 10.332 19.412999999999997 9.847999999999999 20.15 L 8.175999999999998 19.052 C 9.024999999999999 17.759999999999998 10.453999999999999 16.989 11.999999999999998 16.989 C 13.545999999999998 16.989 14.975999999999999 17.76 15.823999999999998 19.052 L 14.152 20.15 z M 15.5 14 C 14.672 14 14 13.328 14 12.5 C 14 11.672 14.672 11 15.5 11 C 16.328 11 17 11.672 17 12.5 C 17 13.328 16.328 14 15.5 14 z" stroke-linecap="round" />
-                                                        </g>
-                                                    </svg>
-                                                </span>
-                                            </div>
-                                        {% endif %}
-                                            
-                                        {% if player.is_ready and player.game_round.status == "setup" %}
-                                        <div class="absolute right-2 -top-[14px] border border-emerald-500 inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-medium">
-                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                                            </svg>
-                                            Ready
-                                        </div>
-                                        {% endif %}
+                            <div class="player-item relative flex items-center justify-between p-3 rounded-xl {% if player.id == current_player.id %}bg-rose-500 text-white {% else %}bg-slate-100 text-slate-700{% endif %}" data-player-id="{{ player.id }}">
+                                <div class="flex items-center gap-2">
+                                    {% if player.is_host %}
+                                    <svg class="w-4 h-4 text-amber-500" fill="currentColor" viewBox="0 0 20 20">
+                                        <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"></path>
+                                    </svg>
+                                    {% endif %}
+                                    <span class="text-sm font-medium ">{{ player.display_name }}{% if player.id == current_player.id %} (You){% endif %}</span> {% if current_round.winner_id == player.id %} 🏆 {% endif %} </span>
+                                    {% if current_round.current_turn_id == player.id %}
+                                    <div class="turn-indicator"></div>
+                                    {% endif %}
                                 </div>
+                                
+
+
+                                {% if show_score %}
+                                <!-- BINGO Letters -->
+                                <div class="flex gap-0.5">
+                                    {% for letter in "BINGO" %}
+                                    <span class="w-4 h-4 text-xs font-bold rounded-full flex items-center justify-center {% if forloop.counter <= player.completed_lines %}bg-emerald-500 text-white{% else %}bg-slate-200 text-slate-400{% endif %}">{{ letter }}</span>
+                                    {% endfor %}
+                                </div>
+                                {% endif %}
+
+                                {% if player.is_ready and player.game_round.status == "setup" %}
+                                <div class="absolute right-2 -top-[14px] border border-emerald-500 inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-medium">
+                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                    </svg>
+                                    Ready
+                                </div>
+                                {% endif %}
+                            </div>
                             {% endfor %}
                         </div>
                     </div>
-
-                    <!-- Game Actions Btns-->
-                    {% if current_round.status == 'finished' %}
-                    <div class="space-y-3 card p-6">
-                        <h2 class="font-semibold text-slate-900 mb-4">Actions Button</h2>
-                        <form method="POST" action="{% url 'leave_room' room.code %}">
-                            {% csrf_token %}
-                            <button type="submit" class="btn-secondary w-full !text-red-500 hover:!bg-red-50">Leave Game</button>
-                        </form>
-                        <button onclick="startNewRound()" class="btn-primary w-full">Play Again</button>
-                        <p class="text-xs text-slate-500">Any player can start next round.</p>
-                    </div>
-                    {% endif %}
-
 
                     <!-- Round History Card -->
                     {% if round_history %}
                     <div class="card p-6">
                         <div class="flex items-center justify-between mb-4">
-                            <h3 class="font-semibold text-slate-900">Round History</h3>
+                            <h3 class="font-semibold text-slate-900">Round History <span class="text-xs font-normal text-slate-700">(Last 10)</span></h3>
                             <span class="text-xs text-slate-400">{{ round_history|length }} round{{ round_history|length|pluralize }}</span>
                         </div>
                         
                         <div class="space-y-3 max-h-64 overflow-y-auto">
                             {% for round in round_history %}
-                            <div class="flex-row justify-between p-3 rounded-xl bg-slate-50">
+                            <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50">
                                 <div class="flex items-center gap-3">
                                     <div class="w-8 h-8 rounded-full {% if round.winners %}bg-amber-100{% else %}bg-slate-200{% endif %} flex items-center justify-center">
                                        <span class= "text-xs font-medium text-amber-700 p-2">R{{ round.round_number }}</span>
@@ -313,7 +299,7 @@
                                         </p>
                                     </div>
                                 </div>
-                                <div class="mt-2 flex items-center justify-between">
+                                <div class="text-right">
                                     {% if round.finished_at %}
                                     <p class="text-xs text-slate-400">{{ round.finished_at|timesince }} ago</p>
                                     {% endif %}
@@ -324,6 +310,17 @@
                         </div>
                     </div>
                     {% endif %}
+                    
+                    <!-- Leave & back to lobby-->
+                    <form method="POST" action="{% url 'leave_room' room.code %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-secondary w-full text-red-500 hover:bg-red-50">Leave Game</button>
+                    </form>
+                    {% if current_round.status == 'finished' %}
+                    <button onclick="startNewRound()" class="btn-primary flex-1">Play Again</button>
+                    {% endif %}
+
+                    
                 </div>
             </div>
         </div>
@@ -365,7 +362,8 @@
     
     const roomCode = "{{ room.code }}";
     const boardSize = {{ room.settings_board_size }};
-    const totalNumbers = parseInt(boardSize * boardSize);
+    const totalNumbers = boardSize * boardSize;
+    const linesToWin = boardSize;  // e.g., 5 for 5x5 board
     const currentPlayerId = {{ current_player.id }};
     const currentMemberId = {{ current_member.id }};
     const isHost = {{ is_host|yesno:"true,false" }};
@@ -376,18 +374,10 @@
     let calledNumbers = {{ called_numbers|safe }};
     let myCompletedLines = {{ current_player.completed_lines }};
     let boardData = {{ current_player.board|safe }};
-
-    let Progress_letters = ['B', 'I', 'N', 'G', 'O'];
-    if (boardSize > 5) {
-        for (let i = 6; i <= boardSize; i++) {
-            Progress_letters.push(i.toString());
-        }
-    }
     
     let socket = null;
     let timerInterval = null;
     let draggedCell = null;
-    let reconnectAttempts = 0;
     
     // ════════════════════════════════════════════════════════════
     // WEBSOCKET
@@ -395,45 +385,20 @@
     
     function connectWebSocket() {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${protocol}//${window.location.host}/ws/room/${roomCode}/`;
-        socket = new WebSocket(wsUrl);
-        let shouldReconnect = true;
-
-        socket.onopen = function() {
-            console.log('WebSocket connected');
-            reconnectAttempts = 0;
-            updateConnectionStatus('connected');
-        };
-
-        socket.onclose = function() {
-            console.log('WebSocket disconnected');
+        socket = new WebSocket(`${protocol}//${window.location.host}/ws/room/${roomCode}/`);
+        
+        socket.onopen = () => updateConnectionStatus('connected');
+        socket.onclose = () => {
             updateConnectionStatus('disconnected');
+            setTimeout(connectWebSocket, 2000);
         };
-        socket.onerror = function(e) { 
-            console.error('WebSocket error', e);
-            updateConnectionStatus('error'); 
-        };
-
-
-        socket.onmessage = function(e) {
-            const data = JSON.parse(e.data);
-            console.log('Received:', data);
-            if (data.type === 'connection_error') {
-                shouldReconnect = false;
-                showNotification(data.reason + " Plz Click to join again in 2 seconds", 'error');
-                setTimeout(() => window.location.href = `/join/${roomCode}/`, 1500);
-                socket.close();
-                return;
-            }
-            handleMessage(data);
-        }
+        socket.onerror = () => updateConnectionStatus('error');
+        socket.onmessage = (e) => handleMessage(JSON.parse(e.data));
     }
     
     function sendMessage(type, payload = {}) {
         if (socket?.readyState === WebSocket.OPEN) {
             socket.send(JSON.stringify({ type, ...payload }));
-        }else{
-            console.warn('WebSocket not connected. Message not sent:', { type, ...payload });
         }
     }
     
@@ -442,6 +407,7 @@
     // ════════════════════════════════════════════════════════════
     
     function handleMessage(data) {
+        console.log('Received:', data);
         switch (data.type) {
             case 'player_ready':
                 updatePlayersList(data.round_players, show_score=false);
@@ -456,12 +422,6 @@
                 startTimer(data.duration);
                 showNotification('Game started!', 'success');
                 break;
-
-            case 'player_bot_controlled':
-                showNotification(data.message, 'info');
-                updatePlayersList(data.round_players, show_score=data.show_score, playing = true);
-                break;
-            
             case 'number_called':
                 calledNumbers = data.called_numbers;
                 markNumber(data.number);
@@ -469,6 +429,9 @@
                 updatePlayersList(data.round_players, show_score=data.show_score, playing = true);
                 updateStatusBanner(data.next_turn);
                 startTimer(data.duration);
+                //if (data.called_by.member_id !== currentMemberId) {
+                   // showNotification(`${data.called_by.name} called ${data.number}`, 'info');
+                //}
                 break;
             case 'game_won':
                 handleGameWon(data);
@@ -478,8 +441,7 @@
                 // Set a cookie to indicate initial lobby load is false
                 sessionStorage.setItem('isInitialLobby', 'false');
                 setTimeout(() => window.location.href = `/room/${roomCode}/lobby/`, 1000);
-                break; 
-
+                break;
             case 'error':
                 showNotification(data.message, 'error');
                 break;
@@ -535,6 +497,14 @@
         }
     }
     
+    //function updateCalledNumbers() {
+    //    const container = document.getElementById('called-numbers');
+    //    document.getElementById('called-count').textContent = `${calledNumbers.length}/25`;
+    //    container.innerHTML = calledNumbers.map(n => 
+    //        `<span class="w-7 h-7 flex items-center justify-center bg-amber-100 text-amber-700 rounded text-xs font-semibold">${n}</span>`
+    //    ).join('') || '<span class="text-xs text-slate-400">No numbers called yet</span>';
+    //}
+
     function updateCalledNumbers() {
         const container = document.getElementById('called-numbers');
         document.getElementById('called-count').textContent = `${calledNumbers.length}/${totalNumbers}`;
@@ -549,11 +519,22 @@
         
         container.innerHTML = players.map(p => {
             const isMe = p.id === currentPlayerId;
-            let bingoLetters = '';       
-            if (show_score){
-                bingoLetters = Progress_letters.map((letter, index) => 
-                    `<span class="w-6 h-6 text-xs font-bold rounded-full flex items-center justify-center ${index < p.completed_lines ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400'}">${letter}</span>`
-                ).join('');
+            let progressDisplay = '';
+            
+            if (show_score) {
+                if (boardSize === 5) {
+                    // Classic BINGO for 5x5
+                    progressDisplay = ['B', 'I', 'N', 'G', 'O'].map((letter, index) => 
+                        `<span class="w-5 h-5 text-xs font-bold rounded-full flex items-center justify-center ${index < p.completed_lines ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400'}">${letter}</span>`
+                    ).join('');
+                } else {
+                    // Numeric progress for larger boards
+                    progressDisplay = `
+                        <span class="text-xs font-bold px-2 py-1 rounded-full ${p.completed_lines >= linesToWin ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600'}">
+                            ${p.completed_lines}/${linesToWin}
+                        </span>
+                    `;
+                }
             }
             
             // Update my lines
@@ -561,55 +542,39 @@
                 myCompletedLines = p.completed_lines;
                 updateMyBingoLetters();
             }
+            
+            // Escape player name to prevent XSS
+            const escapedName = escapeHtml(p.name);
+            
             return `
-                <div class="player-item relative flex-col items-center justify-between p-3 rounded-xl  ${isMe ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-700'}" data-player-id="${p.id}">
+                <div class="player-item relative flex items-center justify-between p-3 rounded-xl ${isMe ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-700'}" data-player-id="${p.id}">
                     <div class="flex items-center gap-2">
-                        <div class="w-8 h-8 bg-gradient-to-br from-slate-300 to-slate-400 rounded-full flex items-center justify-center text-white font-semibold text-base shadow-sm">${p.name.charAt(0).toUpperCase()}</div>
-                        <div>
-                            <div class="font-semibold text-sm flex items-center gap-1">
-                                ${p.is_host ? crownSvg : ''}
-
-                                ${p.name}${isMe ? '<span class="text-[10px]"> (You)</span>' : ''}</span>
-                            </div>
-                            <div class="text-xs ">${p.username ? '@' + p.username : 'Guest'}</div>
+                        ${p.is_host ? crownSvg : ''}
+                        <span class="text-sm font-medium">${escapedName}${isMe ? ' (You)' : ''}</span>
+                        <div class="turn-box-${p.id} hidden absolute right-2 -top-[14px] border border-sky-500 inline-flex items-center gap-1 px-2 py-1 bg-sky-50 text-sky-700 rounded-lg text-xs font-medium">
+                            <div class="turn-indicator"></div>
+                            Turn
                         </div>
                     </div>
+                    ${show_score ? `<div class="flex gap-1">${progressDisplay}</div>` : ''}
 
-
-                    <div class="turn-box-${p.id} hidden absolute right-2 -top-[14px] border border-sky-500 inline-flex items-center gap-1 px-2 py-1 bg-sky-50 text-sky-700 rounded-lg text-xs font-medium">
-                        <div class=" turn-indicator"></div>
-                        Turn
-                    </div>
-                    
-                    ${show_score ? `<div class="flex gap-1 mt-1.5 justify-center">${bingoLetters}</div>` : ''}
-
-                    ${ p.is_bot_controlled ? `
-                    <div class="absolute -top-3 -left-3 inline-flex items-center justify-center w-8 h-8" title="Bot Controlled">
-                        <!-- Rotating Dotted Border -->
-                        <div class="absolute inset-0 rounded-full border-2 border-dotted border-blue-500 animate-[spin_4s_linear_infinite]"></div>
-                        
-                        <!-- Circular Background and Icon -->
-                        <span class="inline-flex items-center justify-center w-6 h-6 bg-blue-100 text-blue-700 rounded-full text-xs font-medium relative z-10">
-                            <svg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg' class="w-4 h-4 text-blue-500" fill="currentColor">
-                                <g transform="matrix(0.91 0 0 0.91 12 12 )">
-                                    <path style="stroke: none; stroke-width: 1; stroke-dasharray: none; stroke-linecap: butt; stroke-dashoffset: 0; stroke-linejoin: miter; stroke-miterlimit: 4;fill-rule: nonzero; opacity: 1;" transform=" translate(-12, -11.99)" d="M 21 13 L 21 9 C 21 7.346 19.654 6 18 6 L 13 6 L 13 3.105 C 13 3.069 13.007 3.042 13.008 3.024 L 15.514 4.42 L 16.487 2.6719999999999997 L 13.921999999999999 1.2439999999999998 C 13.325999999999999 0.9109999999999998 12.614999999999998 0.9189999999999998 12.024 1.2659999999999998 C 11.392 1.637 11 2.342 11 3.105 L 11 6 L 6 6 C 4.346 6 3 7.346 3 9 L 3 13 L 1 13 L 1 15 L 3 15 L 3 19.988 C 3 21.642 4.346 22.988 6 22.988 L 18 22.988 C 19.654 22.988 21 21.642 21 19.988 L 21 15 L 23 15 L 23 13 L 21 13 z M 6.293 13.293 L 7.086 12.5 L 6.293 11.707 L 7.707 10.293000000000001 L 8.5 11.086 L 9.293 10.293000000000001 L 10.706999999999999 11.707 L 9.914 12.5 L 10.706999999999999 13.293 L 9.293 14.706999999999999 L 8.5 13.914 L 7.707 14.706999999999999 L 6.293 13.293 z M 14.152 20.15 C 13.668 19.413 12.882 18.988999999999997 12 18.988999999999997 C 11.118 18.988999999999997 10.332 19.412999999999997 9.847999999999999 20.15 L 8.175999999999998 19.052 C 9.024999999999999 17.759999999999998 10.453999999999999 16.989 11.999999999999998 16.989 C 13.545999999999998 16.989 14.975999999999999 17.76 15.823999999999998 19.052 L 14.152 20.15 z M 15.5 14 C 14.672 14 14 13.328 14 12.5 C 14 11.672 14.672 11 15.5 11 C 16.328 11 17 11.672 17 12.5 C 17 13.328 16.328 14 15.5 14 z" stroke-linecap="round" />
-                                </g>
-                            </svg>
-                        </span>
-                    </div>
-                    ` : '' }
-
-                    ${ (playing === false && p.is_ready) ? `
+                    ${(playing === false && p.is_ready) ? `
                     <div class="absolute right-2 -top-[14px] border border-emerald-500 inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-medium">
                         <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
                         </svg>
                         Ready
                     </div>
-                    ` : '' }
+                    ` : ''}
                 </div>
             `;
         }).join('');
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
     }
     
     function updateTurnIndicators(currentTurnId) {
@@ -619,14 +584,32 @@
             if (indicator) indicator.classList.remove('hidden');
         }
     }
-    
+        
     function updateMyBingoLetters() {
-        Progress_letters.forEach((letter, i) => {
-            const el = document.getElementById(`letter-${letter}`);
-            if (el) {
-                el.className = 'bingo-letter ' + (i < myCompletedLines ? 'bingo-letter-active' : 'bingo-letter-inactive');
+        // For 5x5, use BINGO letters
+        // For larger boards, show progress bar or numbers
+        
+        if (boardSize === 5) {
+            'BINGO'.split('').forEach((letter, i) => {
+                const el = document.getElementById(`letter-${letter}`);
+                if (el) {
+                    el.className = 'bingo-letter ' + (i < myCompletedLines ? 'bingo-letter-active' : 'bingo-letter-inactive');
+                }
+            });
+        } else {
+            // For larger boards, update a progress display
+            const progressContainer = document.getElementById('progress-container');
+            if (progressContainer) {
+                progressContainer.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <span class="text-sm font-medium text-slate-600">Lines: </span>
+                        <span class="text-lg font-bold ${myCompletedLines >= linesToWin ? 'text-emerald-500' : 'text-slate-700'}">
+                            ${myCompletedLines}/${linesToWin}
+                        </span>
+                    </div>
+                `;
             }
-        });
+        }
     }
     
     // ════════════════════════════════════════════════════════════
@@ -656,11 +639,25 @@
     
     function handleTimerEnd() {
         if (roomStatus === 'setup' && ! isReady) {
-            document.getElementById("timer").textContent = "0s";
-            showNotification("Time expired. Waiting for server...", "info");
+            setReady();
+            showNotification("Time's up! Auto-marked ready.", 'info');
+        } else if (roomStatus === 'playing' && isMyTurn) {
+            autoPickNumber();
         }
     }
-
+    
+    function autoPickNumber() {
+        const available = [];
+        for (let i = 1; i <= totalNumbers; i++) {
+            if (!calledNumbers.includes(i)) available.push(i);
+        }
+        if (available.length > 0) {
+            const num = available[Math.floor(Math.random() * available.length)];
+            callNumber(num);
+            showNotification(`Time's up! Auto-selected ${num}`, 'info');
+        }
+    }
+    
     // ════════════════════════════════════════════════════════════
     // DRAG & DROP
     // ════════════════════════════════════════════════════════════
@@ -716,14 +713,16 @@
         const cells = document.querySelectorAll('.board-cell');
         boardData = [];
         let row = [];
-        
+        console.log('Updating board data...', boardSize);
         cells.forEach((cell, i) => {
             row.push(parseInt(cell.dataset.number));
-            if ((i + 1) % boardSize === 0) {
+            if ((i + 1) % boardSize === 0) {  // Use boardSize instead of hardcoded 5
                 boardData.push(row);
                 row = [];
             }
         });
+
+        console.log('New board data:', boardData);
         
         sendMessage('update_board', { board: boardData });
     }
@@ -731,7 +730,7 @@
     function shuffleBoard() {
         if (roomStatus !== 'setup' || isReady) return;
         
-        const numbers = Array.from({length: boardSize * boardSize}, (_, i) => i + 1);
+        const numbers = Array.from({length: totalNumbers}, (_, i) => i + 1);
         for (let i = numbers.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [numbers[i], numbers[j]] = [numbers[j], numbers[i]];
@@ -755,7 +754,6 @@
         if (isReady) return;
         isReady = true;
         sendMessage('player_ready');
-        showNotification('You are ready! Waiting for others...', 'warning');
         
         document.getElementById('ready-section').classList.add('hidden');
         document.getElementById('ready-confirmed').classList.remove('hidden');
@@ -777,17 +775,6 @@
     function startNewRound() {
         sendMessage('new_round');
     }
-
-            
-    function showModal(id) {
-        document.getElementById(id).classList.remove('hidden');
-    }
-    
-    function closeModal(id, event) {
-        if (event && event.target !== event.currentTarget) return;
-        document.getElementById(id).classList.add('hidden');
-    }
-
     
     // ════════════════════════════════════════════════════════════
     // WINNER
@@ -799,7 +786,7 @@
 
         const LOST_ICON = `
             <div class="w-20 h-20 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <svg class="w-10 h-10 text-orange-500" fill="none" stroke="currentColor" stroke-width="1. 5" viewBox="0 0 24 24">
+                <svg class="w-10 h-10 text-orange-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M15.182 16.318A4.486 4.486 0 0 0 12.016 15a4.486 4.486 0 0 0-3.198 1.318M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.75 9.75c0 .414-.168.75-.375.75S9 10.164 9 9.75 9.168 9 9.375 9s.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Zm5.625 0c0 .414-.168.75-.375.75s-.375-.336-.375-.75.168-.75.375-.75.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Z" />
                 </svg>
             </div>`;
@@ -856,23 +843,37 @@
                   
         // Sort players by lines
         const sortedPlayers = [...data.round_players].sort((a, b) => b.completed_lines - a.completed_lines);
-        scores.innerHTML = sortedPlayers.map((player, index) =>{ 
-            const bingoLetters = Progress_letters.map((letter, idx) =>
-                        `<span class="w-5 h-5 text-xs font-bold rounded-full flex items-center justify-center ${idx < player.completed_lines ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400'}">${letter}</span>`
-                    ).join('');
+        scores.innerHTML = sortedPlayers.map((player, index) => {
+            let progressDisplay;
             
+            if (boardSize === 5) {
+                // Classic BINGO for 5x5
+                progressDisplay = ['B', 'I', 'N', 'G', 'O'].map((letter, idx) =>
+                    `<span class="w-5 h-5 text-xs font-bold rounded-full flex items-center justify-center ${idx < player.completed_lines ?  'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400'}">${letter}</span>`
+                ).join('');
+            } else {
+                // Numeric progress for larger boards
+                progressDisplay = `
+                    <span class="px-3 py-1 rounded-full text-sm font-bold ${player.completed_lines >= linesToWin ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600'}">
+                        ${player.completed_lines}/${linesToWin} lines
+                    </span>
+                `;
+            }
+            
+            const escapedName = escapeHtml(player.name);
             
             return `
                 <div class="flex items-center justify-between p-2 rounded-lg ${index === 0 ? 'bg-amber-50' : ''}">
                     <div class="flex items-center gap-2">
                         <span class="w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold ${index === 0 ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-600'}">${index + 1}</span>
-                        <span class="text-base font-medium text-slate-700">${player.name}${player.id === currentPlayerId ? '<span class="text-[10px]"> (You)</span>' : ''}</span>
+                        <span class="text-sm font-medium text-slate-700">${escapedName}${player.id === currentPlayerId ? ' (You)' : ''}</span>
                     </div>
                     <div class="flex gap-2 pl-2">
-                        ${bingoLetters}
+                        ${progressDisplay}
                     </div>
                 </div>
-        `}).join('');
+            `;
+        }).join('');
         
         modal.classList.remove('hidden');
         setTimeout(() => {
@@ -881,71 +882,58 @@
         }, 10);
     }
     
+    function renderBoard(board) {
+        const boardElement = document.getElementById('bingo-board');
+        boardElement.innerHTML = '';
+        boardElement.style.gridTemplateColumns = `repeat(${boardSize}, 1fr)`;
+        
+        for (let row = 0; row < boardSize; row++) {
+            for (let col = 0; col < boardSize; col++) {
+                const number = board[row][col];
+                const isMarked = calledNumbers.includes(number);
+                
+                const cell = document.createElement('div');
+                cell.className = `board-cell select-none no-callout ${isMarked ? 'board-cell-marked' : 'board-cell-default'}`;
+                cell.dataset.number = number;
+                cell.draggable = true;
+                cell.textContent = number;
+                
+                boardElement.appendChild(cell);
+            }
+        }
+        
+        // Re-initialize drag & drop for new cells
+        initDragDrop();
+        updateBoardInteractivity();
+    }
+
+
     // ════════════════════════════════════════════════════════════
     // NOTIFICATIONS
     // ════════════════════════════════════════════════════════════
     
-    function showNotification(message, type = 'info', position='top', title=null, timeout=4000, argss={}) {
-
-        const container = document.getElementById('notification-container-' + position);
+    function showNotification(message, type = 'info') {
+        const container = document.getElementById('notification-container');
+        const notification = document.createElement('div');
+        notification.className = 'p-3 rounded-xl shadow-lg transform transition-all duration-300 translate-x-full';
         
         const colors = {
-            success: 'bg-emerald-500 text-white',
-            success_light: 'bg-emerald-100 text-emerald-900',
-            error:  'bg-red-500 text-white',
-            error_light: 'bg-red-100 text-red-900',
-            warning: 'bg-amber-500 text-white',
-            warning_light: 'bg-amber-100 text-amber-900',
-            info:  'bg-sky-500 text-white',
-            info_light: 'bg-sky-100 text-sky-900'
+            success: 'bg-emerald-50 text-emerald-700 border border-emerald-100',
+            error: 'bg-red-50 text-red-700 border border-red-100',
+            info: 'bg-slate-50 text-slate-700 border border-slate-200'
         };
+        notification.classList.add(...(colors[type] || colors.info).split(' '));
         
-        const notification = document.createElement('div');
-        notification.className = `${colors[type]} px-4 py-3 rounded-lg shadow-lg flex items-start gap-3 transform transition-all duration-300 translate-x-full`;
-        
-        if (title) {
-            notification.innerHTML = `
-            <div class="flex-1">
-                <div class="font-semibold text-base mb-0.5">${title}</div>
-                <div class="text-sm">${message}</div>
-            </div>
-            <button class="close-notification flex-shrink-0 p-1 hover:bg-black/10 rounded transition-colors">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-            </button>
-            `;
-            timeout += 3000;
-        } else {
-            notification.innerHTML = `
-            <span class="text-sm font-medium flex-1">${message}</span>
-            <button class="close-notification flex-shrink-0 p-1 hover:bg-black/10 rounded transition-colors">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-            </button>
-            `;
-        }
-        
+        notification.innerHTML = `<p class="text-sm font-medium">${message}</p>`;
         container.appendChild(notification);
         
-        // Close button functionality
-        const closeBtn = notification.querySelector('.close-notification');
-        closeBtn.addEventListener('click', () => {
+        setTimeout(() => notification.classList.remove('translate-x-full'), 10);
+        setTimeout(() => {
             notification.classList.add('translate-x-full', 'opacity-0');
             setTimeout(() => notification.remove(), 300);
-        });
+        }, 3000);
         
-        requestAnimationFrame(() => notification.classList.remove('translate-x-full'));
-        
-        // Auto-dismiss after timeout
-        const autoDismiss = setTimeout(() => {
-            notification.classList.add('translate-x-full', 'opacity-0');
-            setTimeout(() => notification.remove(), 300);
-        }, timeout);
-        
-        // Clear auto-dismiss if manually closed
-        closeBtn.addEventListener('click', () => clearTimeout(autoDismiss), { once: true });
+        while (container.children.length > 5) container.children[0].remove();
     }
     
     // ════════════════════════════════════════════════════════════
@@ -957,7 +945,6 @@
         initDragDrop();
         
         if (remainingSeconds > 0) startTimer(remainingSeconds);
-        
         if (roomStatus === 'playing') updateBoardInteractivity();
         if (isReady) document.querySelectorAll('.board-cell').forEach(c => c.draggable = false);
     });

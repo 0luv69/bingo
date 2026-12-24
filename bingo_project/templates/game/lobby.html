@@ -239,7 +239,7 @@
                                         
                                         {% if player.room_member.id != current_member.id %}
                                             {% if is_host or is_co_host %}
-                                                <button onclick="kickPlayer({{ player.room_member.id }}, '{{ player.display_name }}')" class="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Kick player">
+                                                <button data-member="{{ player.room_member.id }}" data-name="{{ player.display_name }}" onclick="kickPlayer(Number(this.dataset.member), this.dataset.name)" class="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Kick player">
                                                     <!-- Kick Icon -->
                                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"  class="w-4 h-4" >
                                                         <path stroke-linecap="round" stroke-linejoin="round" d="M22 10.5h-6m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM4 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 10.374 21c-2.331 0-4.512-.645-6.374-1.766Z" />
@@ -963,7 +963,7 @@
     
     const roomCode = "{{ room.code }}";
     const currentMemberId = {{ current_member.id }};
-    const isHost = {{ is_host|yesno:"true,false" }};
+    const isHost = {% if is_host or is_co_host %}true{% else %}false{% endif %};
     const shareUrl = "{{ share_url }}";
     
     let socket = null;
@@ -1071,13 +1071,13 @@
 
             case 'player_left':
                 updatePlayersList(data.round_players);
-                if (data.was_host) {
-                    if (data.new_cohost_id === currentMemberId) {
-                        showNotification(`You are now a Co-Host.${data.member_name} Left Room.`, 'success');
-                        setTimeout(() => location.reload(), 1500);
-                    }
-                }else{
-                    showNotification(`${data.new_cohost_name} is now a Co-Host.${data.member_name} Left Room.`, 'info');
+                if (data.new_cohost_id === currentMemberId) {
+                    showNotification(`You are now the Host. ${data.member_name} left the room.`, 'success');
+                    setTimeout(() => location.reload(), 1500);
+                } else if (data.new_cohost_id) {
+                    showNotification(`${data.new_cohost_name} is now the Host. ${data.member_name} left the room.`, 'info');
+                } else {
+                    showNotification(`${data.member_name} left the room.`, 'info');
                 }
                 break;
             
@@ -1109,11 +1109,11 @@
                     showNotification(`${data.kicked_name} is Removed.`, 'info');
                     if (data.new_cohost_id){
                         if (data.new_cohost_id === currentMemberId) {
-                        showNotification('You are now a Co-Host.', 'success');
+                        showNotification('You are now the Host.', 'success');
                         setTimeout(() => location.reload(), 1500);
                         }
                         else{
-                            showNotification(`${data.new_cohost_name} is now a Co-Host.`, 'info');
+                            showNotification(`${data.new_cohost_name} is now the Host.`, 'info');
                         }
                     }
                 }
@@ -1420,13 +1420,13 @@
 
                             <!-- Profile icon -->
                             <div class="w-9 h-9 rounded-full bg-slate-200 flex items-center justify-center">
-                                ${player.is_host ? crownSvg : `<span class="text-sm font-medium text-slate-500">${player.name.charAt(0).toUpperCase()}</span>`}
+                                ${player.is_host ? crownSvg : `<span class="text-sm font-medium text-slate-500">${escapeHtml(player.name.charAt(0).toUpperCase())}</span>`}
                             </div>
 
                             <!-- Player Info -->
                             <div>
                                 <p class="font-medium text-slate-900 text-sm flex items-center gap-1">
-                                    ${player.name}${isMe ? '<span class="text-slate-400 font-normal"> (You)</span>' : ''}
+                                    ${escapeHtml(player.name)}${isMe ? '<span class="text-slate-400 font-normal"> (You)</span>' : ''}
                                     
                                     <!--Disconnect Icon-->
                                     <span id="disconnected-icon-${player.member_id}" class="p-1 rounded-full bg-red-100 ${ player.connection_status !== 'disconnected' ? 'hidden' : '' }" title="Player disconnected">
@@ -1437,7 +1437,7 @@
                                         </svg>
                                     </span>
                                 </p>
-                                <p class="text-xs text-slate-400">${ player.user ? `@${player.user.username}` : 'Guest Player'}</p>
+                                <p class="text-xs text-slate-400">${ player.user ? `@${escapeHtml(player.user.username)}` : 'Guest Player'}</p>
                             </div>
                         </div>
                         <div class="flex items-center gap-1.5">
@@ -1451,7 +1451,7 @@
                                 }
                             </div>
                             ${isHost && ! isMe ? `
-                                <button onclick="kickPlayer(${player.member_id}, '${player.name}')" class="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Kick player">
+                                <button data-member="${player.member_id}" data-name="${escapeHtml(player.name)}" onclick="kickPlayer(Number(this.dataset.member), this.dataset.name)" class="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Kick player">
                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"  class="w-4 h-4" >
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M22 10.5h-6m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM4 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 10.374 21c-2.331 0-4.512-.645-6.374-1.766Z" />
                                     </svg>
@@ -1576,7 +1576,7 @@
             turn_duration: parseInt(document.getElementById('turn-duration').value),
             max_players: parseInt(document.getElementById('max-players').value),
             grace_period: parseInt(document.getElementById('grace-period').value),
-            show_score: document.getElementById('show-score').value === 'true',
+            show_score: document.getElementById('show-score').checked,
             board_size: document.querySelector('input[name="board-size"]:checked').value
 
         };
@@ -1715,8 +1715,8 @@
         if (title) {
             notification.innerHTML = `
             <div class="flex-1">
-                <div class="font-semibold text-base mb-0.5">${title}</div>
-                <div class="text-sm">${message}</div>
+                <div class="font-semibold text-base mb-0.5">${escapeHtml(title)}</div>
+                <div class="text-sm">${escapeHtml(message)}</div>
             </div>
             <button class="close-notification flex-shrink-0 p-1 hover:bg-black/10 rounded transition-colors">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1727,7 +1727,7 @@
             timeout += 3000;
         } else {
             notification.innerHTML = `
-            <span class="text-sm font-medium flex-1">${message}</span>
+            <span class="text-sm font-medium flex-1">${escapeHtml(message)}</span>
             <button class="close-notification flex-shrink-0 p-1 hover:bg-black/10 rounded transition-colors">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />

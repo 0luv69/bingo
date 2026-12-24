@@ -96,24 +96,20 @@ class Room(models.Model):
         return self.ROOM_VISIBILITY_TYPE.get(self.visibility_type, 'Unknown')
 
     def get_active_members(self):
-        """Get all active members in this room."""
-        return self.members.filter(is_active=True)
+        """Same as get_available_members (the templates use this name)."""
+        return self.get_available_members()
     
     def get_active_members_count(self):
         """Get count of active members."""
         return self.get_active_members().count()
     
     def get_active_connected_members(self):
-        """Get active members who are currently connected (not disconnected)."""
-        return self.get_active_members().filter(connection_status='connected')
+        return self.members.filter(connection_status='connected')
     
     def get_host(self):
         """Get current host of the room."""
-        host = self.members.filter(is_active=True, role='host').first()
-        if not host:
-            # Fallback to co-host if no host found
-            host = self.members.filter(is_active=True, role='co-host').first()
-        return host
+        present = self.get_available_members()
+        return present.filter(role='host').first() or present.filter(role='co-host').first()
 
     def get_current_round(self):
         """Get the current (latest) game round."""
@@ -124,45 +120,47 @@ class Room(models.Model):
         return f"/join/{self.code}/"
     
     def get_available_members(self):
-        """Get members who are connected or temporarily disconnected (not left/kicked/banned)."""
-        return self.members.filter(
-            is_active=True,
-            connection_status__in=['connected', 'disconnected']
-        )
+        """Members who are connected or temporarily disconnected (not left/kicked/banned)."""
+        return self.members.filter(connection_status__in=RoomMember.PRESENT)
 
     def get_available_members_count(self):
         return self.get_available_members().count()
     
     
-    def can_join(self):
-        """Check if new players can join this room."""
+    def can_join(self, member=None):
+        """Can this person join? Pass their RoomMember if they have one."""
         if not self.is_active:
             return False, "Room is no longer active"
-        
+        if member and member.connection_status == 'banned':
+            return False, "You have been banned from this room. You can't rejoin."
+
         current_round = self.get_current_round()
-        if current_round and current_round.status not in ['waiting', 'finished']:
+        if current_round and current_round.status in ('setup', 'playing'):
+            # A player with a seat can always come back, even if the room is full
+            if member and current_round.players.filter(room_member=member).exists():
+                return True, "OK"
             return False, "Game in progress, please wait"
-        
+
+        if member and member.connection_status in RoomMember.PRESENT:
+            return True, "OK"
         if self.get_available_members_count() >= self.settings_max_players:
             return False, "Room is full"
         return True, "OK"
-    
-    def transfer_host(self, exclude_member=None):
-        """Transfer host role to next available member."""
-        query = self.members.filter(is_active=True, role='player')
-        if exclude_member:
-            query = query.exclude(id=exclude_member.id)
 
-        # regular players
-        new_host = query.order_by('joined_at').first()
+    def ensure_host(self):
+        """If nobody present is host, promote a co-host, or else the earliest player."""
+        present = self.get_available_members()
+        if present.filter(role='host').exists():
+            return None
+        new_host = (present.filter(role='co-host').order_by('joined_at').first()
+                    or present.order_by('joined_at').first())
         if new_host:
-            new_host.role = 'co-host'
+            self.members.filter(role='host').update(role='player')
+            new_host.role = 'host'
             new_host.save(update_fields=['role'])
-            return new_host
-        
-        return None
+        return new_host
 
-  
+
 class RoomMember(models.Model):
     """
     Represents a person's membership in a room.
@@ -187,13 +185,14 @@ class RoomMember(models.Model):
         ('banned', 'Banned'),
     ]
     
+    PRESENT = ['connected', 'disconnected']
+
     room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name='members')
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='room_memberships', help_text="Logged in user (null for guests)")
     session_key = models.CharField(max_length=40, blank=True, null=True, help_text="Browser session for guests")
     display_name = models.CharField(max_length=30, help_text="Player's display name")
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='player')
     joined_at = models.DateTimeField(auto_now_add=True)
-    is_active = models.BooleanField(default=True, help_text="False when member is Kicked or Removed")
     kicked_count = models.IntegerField(default=0, help_text="Number of times this member has been kicked")
 
     connection_status = models.CharField(max_length=15, choices=CONNECTION_STATUS_CHOICES, default='connected')
@@ -258,21 +257,30 @@ class RoomMember(models.Model):
         remaining = grace_period - elapsed
         return max(0, remaining)
     
+    def remove_seat(self):
+        """Drop this member from a round that has not started playing."""
+        current_round = self.room.get_current_round()
+        if current_round and current_round.status in ('waiting', 'setup'):
+            current_round.players.filter(room_member=self).delete()
+
     def leave_room(self):
-        """Handle member leaving the room."""
-        was_host = self.is_host
-        self.connection_status = 'left'  # Reset on leave
+        """Leave the room. Returns the new host, if the role moved."""
+        self.connection_status = 'left'
         self.disconnected_at = None
-        self.save()
-        
-        if was_host:
-            return self.room.transfer_host(exclude_member=self)
-        
-        # Check if room should be deactivated
+        self.save(update_fields=['connection_status', 'disconnected_at'])
+        self.remove_seat()
+        new_host = self.room.ensure_host()
         if self.room.get_available_members_count() == 0:
             self.room.is_active = False
-            self.room.save()
-        return None
+            self.room.save(update_fields=['is_active'])
+        return new_host
+
+    def kick(self):
+        """Kicks 1 and 2 allow a return. The third bans and frees the name."""
+        self.kicked_count += 1
+        self.connection_status = 'banned' if self.kicked_count >= 3 else 'kicked'
+        self.save(update_fields=['kicked_count', 'connection_status'])
+        self.remove_seat()
 
 class GameRound(models.Model):
     """
@@ -338,21 +346,16 @@ class GameRound(models.Model):
         return list(all_numbers - called)
     
     def get_next_turn_player(self):
-        """Get next player in turn order."""
-        players = list(self.players.order_by('turn_order'))
+        """Next player in turn order, skipping anyone no longer in the room."""
+        players = list(self.players.select_related('room_member').order_by('turn_order', 'id'))
         if not players:
             return None
-        
-        if self.current_turn is None:
-            # initial turn is first player
-            return players[0]
-        
-        try:
-            current_index = next(i for i, p in enumerate(players) if p.id == self.current_turn.id)
-            next_index = (current_index + 1) % len(players)
-            return players[next_index]
-        except StopIteration:
-            return players[0]
+        ids = [p.id for p in players]
+        start = ids.index(self.current_turn_id) + 1 if self.current_turn_id in ids else 0
+        for player in players[start:] + players[:start]:
+            if player.room_member.connection_status in RoomMember.PRESENT:
+                return player
+        return None
     
     def is_deadline_passed(self):
         """Check if current deadline has passed."""
@@ -386,13 +389,29 @@ class GameRound(models.Model):
         self.save()
     
     def end_game(self, winner_ids: list[int]):
-        """End the game with a winner."""
+        """End the game with a winner. Safe to call twice."""
+        if self.status == 'finished':
+            return
         winners_ = RoundPlayer.objects.filter(id__in=winner_ids)
         self.status = 'finished'
         self.winners.set(winners_)
         self.finished_at = timezone.now()
         self.turn_deadline = None
         self.save()
+        self.record_stats()
+
+    def record_stats(self):
+        """Count this game for every logged-in player."""
+        winner_ids = set(self.winners.values_list('id', flat=True))
+        for player in self.players.select_related('room_member__user'):
+            user = player.room_member.user
+            if not user:
+                continue
+            Profile.objects.get_or_create(user=user)
+            Profile.objects.filter(user=user).update(
+                game_played=models.F('game_played') + 1,
+                game_won=models.F('game_won') + int(player.id in winner_ids),
+            )
     
     @classmethod
     def create_new_round(cls, room):

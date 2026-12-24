@@ -1,6 +1,7 @@
 # Phase 1: foundation
 
 ## Apply
+
 1. Back up your project folder, including `db.sqlite3`.
 2. Copy the files from this zip over your project, keeping the folder paths.
 3. Delete the files listed below. PowerShell, from the `Bingo` folder:
@@ -22,16 +23,19 @@ python manage.py runserver
 ```
 
 ## Changed
+
 - `requirements.txt`: one file, Django 6.1.4
 - `bingo_project/bingo_project/settings.py`: secrets and hosts from `.env`, new allauth settings, `STATIC_ROOT`
 - `env.example`, `.gitignore`
 - `bingo_project/templates/login.html`: no longer crashes when Google login is not set up
 
 ## Added
+
 - `bingo_project/game/migrations/0011_profile.py`
 - `bingo_project/game/tests/` (11 tests)
 
 ## Good to know
+
 - Game behavior is unchanged. The cheating and stuck-game bugs are still there (phases 2 and 3).
 - `DEBUG` now defaults to off.
 - To test from a phone, add your computer's LAN IP to `DJANGO_ALLOWED_HOSTS` and run `python manage.py runserver 0.0.0.0:8000`.

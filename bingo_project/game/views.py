@@ -1,9 +1,9 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import JsonResponse
 from django.contrib import messages
 from django.utils import timezone
 from .models import Room, RoomMember, GameRound, RoundPlayer
-from .utils import get_room_member, get_or_create_round_player, get_or_create_room_member
+from .utils import get_room_member, get_or_create_round_player
+from .services import join_room
 from django.contrib.auth import login
 from allauth.socialaccount.models import SocialLogin, SocialAccount
 from django.contrib.auth import get_user_model
@@ -25,7 +25,7 @@ def home_view(request):
         is_active=True
     , visibility_type='public'
     ).annotate(
-        player_count=Count('members', filter=Q(members__is_active=True, members__connection_status='connected'))
+        player_count=Count('members', filter=Q(members__connection_status='connected'))
     ).filter(player_count__gt=0).order_by('-created_at')[:5]  # Show latest 5 rooms
 
 
@@ -69,7 +69,7 @@ def list_rooms(request):
         is_active=True,
         visibility_type='public'
     ).annotate(
-        player_count=Count('members', filter=Q(members__is_active=True, members__connection_status='connected'))
+        player_count=Count('members', filter=Q(members__connection_status='connected'))
     ).filter(
         player_count__gt=0   # ✅ Exclude empty rooms
     )
@@ -81,7 +81,7 @@ def list_rooms(request):
     if search_query:
         rooms = rooms.filter(
             Q(code__icontains=search_query) |
-            Q(members__display_name__icontains=search_query, members__role='host', members__is_active=True, members__connection_status='connected')
+            Q(members__display_name__icontains=search_query, members__role='host', members__connection_status='connected')
         ).distinct()
     
     print("Rooms count after search filter:", rooms.count())
@@ -228,6 +228,9 @@ def create_room_view(request):
     player_name = request.POST.get('player_name', '').strip()
     room_type = request.POST.get('room_type', 'public').strip().lower()
     
+    if room_type not in ('public', 'private'):
+        room_type = 'public'
+
     if not player_name: 
         messages.error(request, 'Please enter your name.')
         return redirect('home')
@@ -255,15 +258,9 @@ def create_room_view(request):
     
     # Create first game round
     game_round = GameRound.create_new_round(room)
-    board_size = room.settings_board_size
 
-    
     # Create round player
-    RoundPlayer.objects.create(
-        game_round=game_round,
-        room_member=member,
-        board=RoundPlayer.generate_board(board_size)
-    )
+    get_or_create_round_player(game_round, member)
     
     # Store in session
     request.session['current_room_code'] = room.code
@@ -303,64 +300,21 @@ def join_room_view(request):
         messages.error(request, f'Room {room_code} not found.')
         return redirect('home')
     
-    # Check if can join
-    can_join, reason = room.can_join()
-    if not can_join: 
-        messages.error(request, reason)
-        return redirect('home')
-       
     # Ensure session exists
     if not request.session.session_key:
         request.session.create()
-        created_new = True
-    else:
-        created_new = False
-    
-    # Get or create room member
+
     user = request.user if request.user.is_authenticated else None
     session_key = request.session.session_key if not user else None
-    name_conflict = room.members.filter(display_name__iexact=player_name, is_active=True)
-    
-    # Check if already a member
-    existing_member = get_room_member(room, user, session_key)
-
-    if existing_member and not created_new:
-        name_conflict = name_conflict.exclude(id=existing_member.id)
-
-    # check name conflict
-    if name_conflict.exists():
-        reason = f'"{player_name}" Name already taken in room "{room.code}". Choose another.'
+    member, reason = join_room(room, player_name, user, session_key)
+    if not member:
         messages.error(request, reason)
         return redirect('home')
 
-    if existing_member:
-        member = existing_member
-        if member.connection_status == 'banned':
-            messages.error(request, "You have been banned from this room. You can't rejoin.")
-            return redirect('home')
-        else:
-            member.is_active = True
-            member.connection_status = 'connected'
-            member.display_name = player_name
-            member.save()
-    else:
-        member = RoomMember.objects.create(
-            room=room,
-            user=user,
-            session_key=session_key,
-            display_name=player_name,
-            role='player'
-        )
-    
-    # Get current round and create round player if in waiting status
-    current_round = room.get_current_round()
-    if current_round and current_round.status == 'waiting':
-        get_or_create_round_player(current_round, member)
-    
     # Store in session
     request.session['current_room_code'] = room.code
     request.session['current_member_id'] = member.id
-    
+
     messages.success(request, f'Joined room {room.code}!')
     return redirect('lobby', room_code=room.code)
 
@@ -374,95 +328,37 @@ def join_room_direct_view(request, room_code):
         messages.error(request, f'Room {room_code} not found.')
         return redirect('home')
     
-    # Check if can join
-    can_join, reason = room.can_join()
-    
-    if request.method == 'POST': 
-        if not can_join: 
-            messages.error(request, reason)
-            return redirect('home')
-        player_name = request.POST.get('player_name', '').strip()
-        
-        if not player_name:
-            messages.error(request, 'Please enter your name.')
-            return render(request, 'join_direct.html', {'room':  room, 'can_join': can_join, 'reason': reason})
-        
-        if len(player_name) > LENGTH_NAME:
-            messages.error(request, f'Name must be {LENGTH_NAME} characters or less.')
-            return render(request, 'join_direct.html', {'room': room, 'can_join': can_join, 'reason': reason})
-        
-        # Ensure session
-        if not request.session.session_key:
-            request.session.create()
-            created_new = True
-        else:
-            created_new = False
-        
-        user = request.user if request.user.is_authenticated else None
-        session_key = request.session.session_key if not user else None
-        name_conflict = room.members.filter(display_name__iexact=player_name, is_active=True )
+    user = request.user if request.user.is_authenticated else None
+    session_key = None if user else request.session.session_key
+    can_join, reason = room.can_join(get_room_member(room, user, session_key))
+    page = {'room': room, 'can_join': can_join, 'reason': reason}
 
+    if request.method != 'POST':
+        return render(request, 'game/join_direct.html', page)
 
-        
-        # Try to find existing member (including inactive/kicked ones)
-        existing_member = get_room_member(room, user, session_key)
-    
-        # If existing member found, exclude from name conflict check (allowing rejoin with same name)
-        if existing_member and not created_new:
-                name_conflict = name_conflict.exclude(id=existing_member.id)
+    if not can_join:
+        messages.error(request, reason)
+        return redirect('home')
+    player_name = request.POST.get('player_name', '').strip()
+    if not player_name:
+        messages.error(request, 'Please enter your name.')
+        return render(request, 'game/join_direct.html', page)
+    if len(player_name) > LENGTH_NAME:
+        messages.error(request, f'Name must be {LENGTH_NAME} characters or less.')
+        return render(request, 'game/join_direct.html', page)
 
+    if not request.session.session_key:
+        request.session.create()
+    session_key = None if user else request.session.session_key
+    member, reason = join_room(room, player_name, user, session_key)
+    if not member:
+        messages.error(request, reason)
+        return render(request, 'game/join_direct.html', page)
 
-        # Check name conflict
-        if name_conflict.exists():
-            reason = f'"{player_name}" Name already taken in room {room.code}. Choose another.'
-            messages.error(request, reason)
-            return render(request, 'game/join_direct.html', {'room': room, 'can_join': can_join, 'reason': reason})
-        
-        
-        if existing_member: 
-            member = existing_member
-            if member.connection_status == 'banned':
-                messages.error(request, "You have been banned from this room. You can't rejoin.")
-                return redirect('home')
-            
-            else:
-                member.is_active = True
-                member.connection_status = 'connected'
-                member.display_name = player_name
-                member.save()
-        else: 
-            # Create new member
-            member = RoomMember.objects.create(
-                room=room,
-                user=user,
-                session_key=session_key,
-                display_name=player_name,
-                role='player'
-            )
-        
-        # Add to current round if waiting
-        current_round = room.get_current_round()
-        board_size = room.settings_board_size
-        if current_round and current_round.status == 'waiting': 
-            existing_round_player = current_round.players.filter(room_member=member).first()
-            if not existing_round_player: 
-                RoundPlayer.objects.create(
-                    game_round=current_round,
-                    room_member=member,
-                    board=RoundPlayer.generate_board(board_size)
-                )
-        
-        request.session['current_room_code'] = room.code
-        request.session['current_member_id'] = member.id
-        
-        messages.success(request, f'Joined room {room.code}!')
-        return redirect('lobby', room_code=room.code)
-    
-    return render(request, 'game/join_direct.html', {
-        'room': room,
-        'can_join': can_join,
-        'reason': reason
-    })
+    request.session['current_room_code'] = room.code
+    request.session['current_member_id'] = member.id
+    messages.success(request, f'Joined room {room.code}!')
+    return redirect('lobby', room_code=room.code)
 
 
 # Phase 2: Lobby and Game views
@@ -485,9 +381,12 @@ def lobby_view(request, room_code):
         messages.error(request, 'You are not in this room. Please join the room first.')
         return redirect('home')
     
-    if current_member.connection_status == 'banned' and not current_member.is_active:
+    if current_member.connection_status == 'banned':
         messages.error(request, "You have been banned from this room. You can't rejoin.")
         return redirect('home')
+    if current_member.connection_status not in RoomMember.PRESENT:
+        messages.info(request, 'Join the room again to continue.')
+        return redirect('join_room_direct', room_code=room.code)
     
     
     # Get current round
@@ -504,7 +403,7 @@ def lobby_view(request, room_code):
     round_players = []
     current_round_player = None
     if current_round:
-        round_players = current_round.players.select_related('room_member').all().filter(room_member__is_active=True, room_member__connection_status__in=['connected', 'disconnected'])
+        round_players = current_round.players.select_related('room_member').all().filter(room_member__connection_status__in=['connected', 'disconnected'])
         current_round_player = current_round.players.filter(room_member=current_member).first()
     
     round_history = room.rounds.filter(status='finished').order_by('-round_number').prefetch_related('winners__room_member')
@@ -539,7 +438,7 @@ def game_view(request, room_code):
         messages.error(request, 'You are not in this room.')
         return redirect('home')
 
-    if not current_member.is_active:
+    if current_member.connection_status not in RoomMember.PRESENT:
         messages.error(request, 'You have been removed from this room. Please contact the host to rejoin.')
         return redirect('home')
     
@@ -563,7 +462,7 @@ def game_view(request, room_code):
     # Get round players if round exists
     round_players = []
     if current_round:
-        round_players = current_round.players.select_related('room_member').all().filter(room_member__is_active=True, room_member__connection_status__in=['connected', 'disconnected'])
+        round_players = current_round.players.select_related('room_member').all().filter(room_member__connection_status__in=['connected', 'disconnected'])
 
     
     # Determine if it's current player's turn
@@ -592,7 +491,7 @@ def game_view(request, room_code):
         'round_history': round_history,
         'show_login':  False,
         # Add these for dynamic board
-        'board_size_range': range(5, room.settings_board_size + 1),  # For board sizes 5 to N
+        'board_size_range': range(6, room.settings_board_size + 1),  # Circles after B-I-N-G-O
         'show_score': room.settings_show_score,
     }
     
@@ -606,132 +505,3 @@ def leave_room_view(request, room_code):
     """
     messages.info(request, 'You left the room. check 1231213')
     return redirect('home')
-
-def room_settings_view(request, room_code):
-    """
-    Update room settings (host only).
-    """
-    if request.method != 'POST': 
-        return JsonResponse({'error': 'POST required'}, status=405)
-    
-    room = get_object_or_404(Room, code=room_code)
-    
-    member_id = request.session.get('current_member_id')
-    member = RoomMember.objects.filter(id=member_id, room=room, is_active=True).first()
-    
-    if not member or not member.is_host or not member.is_co_host:
-        return JsonResponse({'error': 'Only host or co-host can change settings'}, status=403)
-    
-    # Update settings
-    try:
-        setup_duration = int(request.POST.get('setup_duration', 60))
-        turn_duration = int(request.POST.get('turn_duration', 30))
-        max_players = int(request.POST.get('max_players', 6))
-        
-        # Validate
-        setup_duration = max(15, min(120, setup_duration))
-        turn_duration = max(10, min(90, turn_duration))
-        max_players = max(2, min(15, max_players))
-        
-        room.settings_setup_duration = setup_duration
-        room.settings_turn_duration = turn_duration
-        room.settings_max_players = max_players
-        room.save()
-        
-        return JsonResponse({'success': True})
-    except (ValueError, TypeError):
-        return JsonResponse({'error': 'Invalid settings'}, status=400)
-
-def kick_player_view(request, room_code):
-    """
-    Kick a player from the room (host only, lobby only).
-    """
-    if request.method != 'POST': 
-        return JsonResponse({'error':  'POST required'}, status=405)
-    
-    room = get_object_or_404(Room, code=room_code)
-    
-    member_id = request.session.get('current_member_id')
-    member = RoomMember.objects.filter(id=member_id, room=room, is_active=True).first()
-    
-    if not member or not member.is_host:
-        return JsonResponse({'error': 'Only host can kick players'}, status=403)
-    
-    # Check room is in lobby state
-    current_round = room.get_current_round()
-    if current_round and current_round.status not in ['waiting', 'finished']:
-        return JsonResponse({'error': 'Cannot kick during game'}, status=400)
-    
-    # Get player to kick
-    kick_member_id = request.POST.get('member_id')
-    kick_member = RoomMember.objects.filter(id=kick_member_id, room=room, is_active=True).first()
-    
-    if not kick_member:
-        return JsonResponse({'error': 'Player not found'}, status=404)
-    
-    if kick_member.is_host:
-        return JsonResponse({'error': 'Cannot kick the host'}, status=400)
-    
-    # Kick the player
-    kick_member.kicked_count += 1
-    kick_member.connection_status = 'kicked'
-    if kick_member.kicked_count >= 3:
-        kick_member.connection_status = 'banned'
-    kick_member.is_active = False
-    kick_member.save()
-    
-    # Remove from current round if exists
-    if current_round: 
-        current_round.players.filter(room_member=kick_member).delete()
-    
-    return JsonResponse({
-        'success': True,
-        'kicked_name': kick_member.display_name,
-        'kicked_status': kick_member.connection_status,
-    })
-
-# API Endpoints
-def room_status_api(request, room_code):
-    """
-    API:  Get current room status.
-    """
-    room = get_object_or_404(Room, code=room_code)
-    current_round = room.get_current_round()
-    
-    members_data = [{
-        'id': m.id,
-        'name': m.display_name,
-        'role': m.role,
-        'is_active': m.is_active,
-    } for m in room.members.filter(is_active=True)]
-    
-    round_data = None
-    if current_round: 
-        players_data = [{
-            'id': p.id,
-            'member_id': p.room_member.id,
-            'name': p.display_name,
-            'role': p.role,
-            'is_ready': p.is_ready,
-            'completed_lines': p.completed_lines,
-        } for p in current_round.players.all()]
-        
-        round_data = {
-            'round_number': current_round.round_number,
-            'status': current_round.status,
-            'called_numbers': current_round.called_numbers,
-            'current_turn_id': current_round.current_turn_id,
-            'players': players_data,
-        }
-    
-    return JsonResponse({
-        'code': room.code,
-        'is_active': room.is_active,
-        'settings': {
-            'setup_duration': room.settings_setup_duration,
-            'turn_duration': room.settings_turn_duration,
-            'max_players': room.settings_max_players,
-        },
-        'members': members_data,
-        'current_round': round_data,
-    })
